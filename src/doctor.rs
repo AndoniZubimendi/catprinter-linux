@@ -217,8 +217,10 @@ pub fn autosuspend_from_facts(facts: &host::HostFacts) -> Option<bool> {
 
 fn cmd_stdout(bin: &str, args: &[&str]) -> String {
     std::process::Command::new(bin)
-        // CUPS tools are localised; parse their English output only.
-        .env("LC_ALL", "C")
+        // CUPS tools are localised; drop a user's LC_ALL (it wins over
+        // LC_MESSAGES) and ask for English messages.
+        .env_remove("LC_ALL")
+        .env("LC_MESSAGES", "C")
         .args(args)
         .output()
         .ok()
