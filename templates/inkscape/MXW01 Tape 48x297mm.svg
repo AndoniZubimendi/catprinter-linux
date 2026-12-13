@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- MXW01 thermal tape template: 48 mm x 297 mm ("Cat Tape short") -->
+<svg
+   xmlns:dc="http://purl.org/dc/elements/1.1/"
+   xmlns:cc="http://creativecommons.org/ns#"
+   xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+   xmlns:svg="http://www.w3.org/2000/svg"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   width="48mm"
+   height="297mm"
+   viewBox="0 0 48 297"
+   version="1.1"
+   id="svg-mxw01-tape-48x297"
+   inkscape:version="1.4.4"
+   sodipodi:docname="MXW01 Tape 48x297mm.svg">
+  <title id="title1">MXW01 thermal tape 48 x 297 mm</title>
+  <desc id="desc1">Inkscape template for the MXW01 thermal printer. 384 dots at 203 dpi = 48 mm printable width. The page matches the CUPS "Cat Tape short" media. Blank top/bottom space is trimmed by the printer daemon.</desc>
+  <metadata id="metadata1">
+    <rdf:RDF>
+      <cc:Work rdf:about="">
+        <dc:format>image/svg+xml</dc:format>
+        <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage" />
+        <dc:title>MXW01 thermal tape 48 x 297 mm</dc:title>
+        <dc:description>Template for the MXW01 48 mm thermal printer. Use black artwork; the printer is monochrome.</dc:description>
+      </cc:Work>
+    </rdf:RDF>
+  </metadata>
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="#666666"
+     borderopacity="1.0"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:document-units="mm"
+     inkscape:current-layer="layer-artwork"
+     showgrid="true"
+     showguides="true"
+     inkscape:guide-bbox="true"
+     inkscape:snap-page="true"
+     inkscape:snap-bbox="false"
+     inkscape:snap-text-baseline="true"
+     units="mm">
+    <inkscape:grid
+       type="xygrid"
+       id="grid1"
+       spacingx="1"
+       spacingy="1"
+       originx="0"
+       originy="0"
+       units="mm"
+       empspacing="5"
+       dotted="true" />
+    <sodipodi:guide
+       position="1,0"
+       orientation="1,0"
+       id="guide-left"
+       inkscape:locked="false"
+       inkscape:label="safe left (1 mm)"
+       inkscape:color="rgb(255,0,0)" />
+    <sodipodi:guide
+       position="47,0"
+       orientation="1,0"
+       id="guide-right"
+       inkscape:locked="false"
+       inkscape:label="safe right (1 mm)"
+       inkscape:color="rgb(255,0,0)" />
+  </sodipodi:namedview>
+
+  <g
+     inkscape:label="Artwork"
+     inkscape:groupmode="layer"
+     id="layer-artwork"
+     style="display:inline">
+  </g>
+
+  <g
+     inkscape:label="Instructions (hidden)"
+     inkscape:groupmode="layer"
+     id="layer-instructions"
+     style="display:none"
+     sodipodi:insensitive="true">
+    <rect
+       x="1"
+       y="1"
+       width="46"
+       height="295"
+       ry="0"
+       style="fill:none;stroke:#ff0000;stroke-width:0.2;stroke-dasharray:1,1;stroke-opacity:0.6" />
+    <text
+       xml:space="preserve"
+       x="2"
+       y="10"
+       style="font-size:2.6px;font-family:sans-serif;font-weight:bold;fill:#000000;stroke:none"
+       id="text-instructions-title">MXW01 - Cat Tape short (48 x 297 mm)</text>
+    <text
+       xml:space="preserve"
+       x="2"
+       y="15"
+       style="font-size:2.1px;font-family:sans-serif;fill:#000000;stroke:none"
+       id="text-instructions"><tspan x="2" dy="0">This layer is hidden and locked; it does not print.</tspan><tspan x="2" dy="3">Draw in the "Artwork" layer.</tspan><tspan x="2" dy="3">Use black; the MXW01 is monochrome.</tspan><tspan x="2" dy="3">Keep important content inside the 1 mm side guides.</tspan><tspan x="2" dy="3">Blank space above/below the artwork is trimmed.</tspan><tspan x="2" dy="3">In the print dialog choose "Cat Tape short" and 1:1 scale.</tspan></text>
+  </g>
+</svg>
