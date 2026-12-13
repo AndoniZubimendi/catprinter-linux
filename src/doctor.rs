@@ -18,6 +18,7 @@ pub struct DoctorReport {
     pub connect_transport: &'static str,
     pub connect_device: bool,
     pub experimental: bool,
+    pub bearer: bool,
     pub queue_name: String,
     pub queue_present: bool,
     pub queue_uri: Option<String>,
@@ -49,14 +50,15 @@ impl DoctorReport {
         };
         println!("{:<20} {adopted}", "adopted");
         println!(
-            "{:<20} {} (ConnectDevice {})",
+            "{:<20} {} (ConnectDevice {}, Bearer {})",
             "connect",
             self.connect_transport,
             if self.connect_device {
                 "available"
             } else {
                 "missing"
-            }
+            },
+            if self.bearer { "available" } else { "missing" }
         );
         println!(
             "{:<20} {}",
@@ -100,10 +102,13 @@ impl DoctorReport {
     }
 }
 
-/// A connect goes LE when `ConnectDevice` exists; otherwise Device1.Connect pages Classic.
-pub fn connect_transport(connect_device: bool) -> &'static str {
+/// A connect goes LE when `ConnectDevice` exists, or when the per-device LE bearer
+/// is available; otherwise Device1.Connect pages Classic.
+pub fn connect_transport(connect_device: bool, bearer: bool) -> &'static str {
     if connect_device {
         "le"
+    } else if bearer {
+        "le-bearer"
     } else {
         "classic"
     }
@@ -302,10 +307,14 @@ pub async fn collect(
     let mut adapter_path = None;
     let mut trusted_le = false;
     let mut connect_device = experimental;
+    let mut bearer = false;
     let mut snap = DeviceSnapshot::default();
 
     if let Ok(Ok(conn)) = tokio::time::timeout(Duration::from_secs(3), Connection::system()).await {
         if let Ok(objs) = bluez::managed_objects(&conn).await {
+            bearer = objs
+                .values()
+                .any(|ifaces| ifaces.contains_key(bluez::IFACE_BEARER));
             if let Ok(ad) = discovery::choose_adapter(&objs, adapter) {
                 adapter_powered = Some(ad.powered);
                 adapter_path = Some(ad.path.clone());
@@ -346,9 +355,10 @@ pub async fn collect(
         adopted: adopted_address.is_some(),
         adopted_address,
         trusted_le,
-        connect_transport: connect_transport(connect_device),
+        connect_transport: connect_transport(connect_device, bearer),
         connect_device,
         experimental,
+        bearer,
         queue_name: queue.to_string(),
         queue_present,
         queue_uri,
@@ -381,6 +391,7 @@ mod tests {
             "connect_transport",
             "connect_device",
             "experimental",
+            "bearer",
             "queue_present",
             "queue_points_at_daemon",
             "port",
@@ -403,7 +414,9 @@ mod tests {
         assert_eq!(v["adopted_address"], "AA:BB:CC:DD:EE:FF");
         assert_eq!(v["port"], 8095);
         assert!(
-            v["connect_transport"] == "le" || v["connect_transport"] == "classic",
+            v["connect_transport"] == "le"
+                || v["connect_transport"] == "le-bearer"
+                || v["connect_transport"] == "classic",
             "{}",
             v["connect_transport"]
         );
@@ -451,6 +464,7 @@ mod tests {
             connect_transport: "le",
             connect_device: true,
             experimental: true,
+            bearer: true,
             queue_name: "CatPrinter".into(),
             queue_present: true,
             queue_uri: Some("ipp://127.0.0.1:8095/ipp/print".into()),
@@ -472,6 +486,7 @@ mod tests {
             "connect_transport",
             "connect_device",
             "experimental",
+            "bearer",
             "queue_present",
             "queue_points_at_daemon",
             "port",
@@ -488,6 +503,7 @@ mod tests {
         assert_eq!(v["trusted_le"], true);
         assert_eq!(v["connect_device"], true);
         assert_eq!(v["experimental"], true);
+        assert_eq!(v["bearer"], true);
         assert_eq!(v["port"], 8095);
         assert_eq!(v["daemon_up"], true);
         assert!(v["rssi"].is_null());
@@ -506,8 +522,9 @@ mod tests {
 
     #[test]
     fn connect_transport_follows_connect_device() {
-        assert_eq!(connect_transport(true), "le");
-        assert_eq!(connect_transport(false), "classic");
+        assert_eq!(connect_transport(true, false), "le");
+        assert_eq!(connect_transport(false, true), "le-bearer");
+        assert_eq!(connect_transport(false, false), "classic");
     }
 
     #[test]

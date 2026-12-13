@@ -633,6 +633,66 @@ async fn finish_le_object(
     }
 }
 
+/// Fallback for BlueZ builds without `Adapter1.ConnectDevice` (Experimental off).
+///
+/// Calls `org.bluez.Bearer.LE1.Connect()` on the discovered Device1 path and waits
+/// for `Device1.Connected`. The printer only answers over LE, so this avoids the
+/// classic paging path entirely. Returns `Ok(None)` when the bearer interface is
+/// not exposed; the caller then reports `NeedExperimental` as before.
+async fn try_bearer_connect(
+    conn: &Connection,
+    existing_path: &str,
+) -> Result<Option<String>, LeConnectErr> {
+    let bearer = match bluez::bearer_proxy(conn, existing_path).await {
+        Ok(b) => b,
+        Err(_) => return Ok(None),
+    };
+
+    let call = tokio::time::timeout(
+        Duration::from_secs(LIVE_CONNECT_TIMEOUT_S),
+        bearer.connect(),
+    )
+    .await;
+    match call {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => {
+            if bluez::is_bearer_absent(&e) {
+                return Ok(None);
+            }
+            if !bluez::is_error_named(&e, "org.bluez.Error.AlreadyConnected") {
+                return Err(LeConnectErr::One(OneConnect {
+                    kind: bluez::classify_connect_error(&e),
+                    detail: bluez::err_message(&e),
+                }));
+            }
+        }
+        Err(_) => {
+            return Err(LeConnectErr::One(OneConnect {
+                kind: ConnectFailureKind::Timeout,
+                detail: "Bearer.LE1.Connect timed out".into(),
+            }));
+        }
+    }
+
+    // Connect() can return before the ACL is up. Wait for the live property so
+    // bind_session sees a usable Device1 and services get resolved over LE.
+    let dev = bluez::device_proxy(conn, existing_path)
+        .await
+        .map_err(|e| {
+            LeConnectErr::One(OneConnect {
+                kind: ConnectFailureKind::Other,
+                detail: e.to_string(),
+            })
+        })?;
+    match wait_connected(&dev, Duration::from_secs(LIVE_CONNECT_TIMEOUT_S)).await {
+        Ok(()) => {
+            tracing::info!("connected through org.bluez.Bearer.LE1 (no Experimental needed)");
+            Ok(Some(existing_path.to_string()))
+        }
+        Err(one) => Err(LeConnectErr::One(one)),
+    }
+}
+
 /// LE-only connect: `Adapter1.ConnectDevice(Address, AddressType=public)` so
 /// BlueZ does not page Classic on MXW01 ads that omit "BR/EDR Not Supported".
 /// `Device1.Connect` runs only against a path ConnectDevice just created.
@@ -685,7 +745,13 @@ async fn try_le_connect(
                 return finish_le_object(conn, &path, true).await;
             }
             bluez::ConnectDeviceOutcome::NeedExperimental => {
-                return Err(LeConnectErr::NeedExperimental);
+                // BlueZ without Experimental hides ConnectDevice; the per-device LE
+                // bearer is still available and does not page Classic.
+                match try_bearer_connect(conn, existing_path).await {
+                    Ok(Some(path)) => return finish_le_object(conn, &path, false).await,
+                    Ok(None) => return Err(LeConnectErr::NeedExperimental),
+                    Err(e) => return Err(e),
+                }
             }
             bluez::ConnectDeviceOutcome::Recreate if attempt == 0 => {
                 if let Some(held) = device_if_connected(conn, existing_path).await {

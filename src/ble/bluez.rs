@@ -18,6 +18,7 @@ pub const IFACE_ADAPTER: &str = "org.bluez.Adapter1";
 pub const IFACE_DEVICE: &str = "org.bluez.Device1";
 pub const IFACE_SERVICE: &str = "org.bluez.GattService1";
 pub const IFACE_CHAR: &str = "org.bluez.GattCharacteristic1";
+pub const IFACE_BEARER: &str = "org.bluez.Bearer.LE1";
 
 /// Default per-call timeout for cheap D-Bus calls.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(5);
@@ -106,6 +107,18 @@ pub trait GattCharacteristic1 {
     fn mtu(&self) -> zbus::Result<u16>;
     #[zbus(property)]
     fn service(&self) -> zbus::Result<OwnedObjectPath>;
+}
+
+/// Per-device LE bearer. Unlike the adapter-wide `ConnectDevice`, this interface is
+/// present without BlueZ `Experimental = true` (verified on BlueZ 5.88). Calling
+/// `Connect()` on the discovered Device1 path establishes the LE link and leaves
+/// `Device1.Connected = true`, so `Device1.Connect` never pages Classic.
+#[zbus::proxy(interface = "org.bluez.Bearer.LE1", default_service = "org.bluez")]
+pub trait Bearer1 {
+    fn connect(&self) -> zbus::Result<()>;
+    fn disconnect(&self) -> zbus::Result<()>;
+    #[zbus(property)]
+    fn connected(&self) -> zbus::Result<bool>;
 }
 
 /// Connect to the system bus (short timeout; failure = no D-Bus / no BlueZ).
@@ -270,6 +283,19 @@ pub async fn device_proxy(
     path: &str,
 ) -> Result<Device1Proxy<'static>, PrintError> {
     Device1Proxy::builder(conn)
+        .path(path.to_string())
+        .map_err(|e| PrintError::Bus(e.to_string()))?
+        .cache_properties(CacheProperties::No)
+        .build()
+        .await
+        .map_err(|e| PrintError::Bus(e.to_string()))
+}
+
+pub async fn bearer_proxy(
+    conn: &Connection,
+    path: &str,
+) -> Result<Bearer1Proxy<'static>, PrintError> {
+    Bearer1Proxy::builder(conn)
         .path(path.to_string())
         .map_err(|e| PrintError::Bus(e.to_string()))?
         .cache_properties(CacheProperties::No)
@@ -742,6 +768,17 @@ pub fn le_connect_device_pairs(address: &str) -> [(&'static str, String); 2] {
 
 /// True when BlueZ hid `ConnectDevice` (Experimental = false on 5.87).
 pub fn is_connect_device_absent(e: &zbus::Error) -> bool {
+    matches!(
+        err_name(e).as_deref(),
+        Some("org.freedesktop.DBus.Error.UnknownMethod")
+            | Some("org.freedesktop.DBus.Error.UnknownInterface")
+            | Some("org.bluez.Error.NotSupported")
+    )
+}
+
+/// True when the device has no LE bearer interface (old BlueZ or no Device1 object).
+/// The caller then falls back to the original `NeedExperimental` error.
+pub fn is_bearer_absent(e: &zbus::Error) -> bool {
     matches!(
         err_name(e).as_deref(),
         Some("org.freedesktop.DBus.Error.UnknownMethod")

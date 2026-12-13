@@ -69,8 +69,9 @@ pub enum PrintError {
     NoBluetoothd,
     #[error("Bluetooth is turned off on this computer")]
     AdapterOff,
-    /// BlueZ hid `Adapter1.ConnectDevice` behind Experimental (5.87).
-    #[error("Bluetooth on this computer cannot force an LE connect (BlueZ Experimental is off). An adult needs to run: sudo ./install.sh update")]
+    /// BlueZ exposes neither `Adapter1.ConnectDevice` (Experimental) nor the
+    /// per-device `org.bluez.Bearer.LE1` interface.
+    #[error("Bluetooth on this computer cannot force an LE connect (BlueZ too old or missing the LE bearer). Update BlueZ or enable Experimental in /etc/bluetooth/main.conf")]
     NeedExperimental,
     #[error("Cat printer not found — turn it on and keep it near the computer")]
     NotFound,

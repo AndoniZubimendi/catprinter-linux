@@ -66,10 +66,8 @@ fn relabel_choice(line: &str, keyword: &str, choice: &str, label: &str) -> Optio
     let rest = line.strip_prefix(&star)?;
     let payload = if let Some(r) = rest.strip_prefix(':') {
         r
-    } else if let Some(after_slash) = rest.strip_prefix('/') {
-        after_slash.split_once(':')?.1
     } else {
-        return None;
+        rest.strip_prefix('/')?.split_once(':')?.1
     };
     Some(format!("*{keyword} {choice}/{label}:{payload}"))
 }

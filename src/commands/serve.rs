@@ -106,8 +106,8 @@ pub async fn run(args: ServeArgs) -> Result<()> {
                 }
             }
             if !crate::ble::host::collect_default().experimental {
-                tracing::error!(
-                    "ConnectDevice is missing — BlueZ Experimental is off; printing cannot force LE. An adult needs to run: sudo ./install.sh update"
+                tracing::info!(
+                    "BlueZ ConnectDevice is unavailable; using the per-device LE bearer fallback"
                 );
             }
             Printer::Ble(crate::ble::BlePrinter {
