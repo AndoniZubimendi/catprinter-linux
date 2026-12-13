@@ -1,0 +1,29 @@
+post_install() {
+  cat <<'EOF'
+catprinterd installed.
+
+Run "sudo catprinterd-setup" once to:
+  - create /etc/catprinter/env if missing,
+  - enable catprinter.service and catprinter-queue.service,
+  - create the CUPS queue "CatPrinter".
+
+This build uses org.bluez.Bearer.LE1, so BlueZ Experimental=true is NOT
+required. Keep the printer awake and close the official phone app while
+printing: the MXW01 accepts only one BLE central at a time.
+EOF
+}
+
+post_upgrade() {
+  post_install
+}
+
+pre_remove() {
+  systemctl disable --now catprinter.service catprinter-queue.service 2>/dev/null || true
+}
+
+post_remove() {
+  if command -v lpadmin >/dev/null 2>&1; then
+    lpadmin -x CatPrinter 2>/dev/null || true
+  fi
+  echo "The CatPrinter CUPS queue was removed. /etc/catprinter/env was preserved."
+}

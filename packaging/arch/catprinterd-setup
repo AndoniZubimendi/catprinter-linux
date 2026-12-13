@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# One-time setup for the Arch package: enable the daemon, create the CUPS queue,
+# and install the udev rule. No BlueZ Experimental change is needed: catprinterd
+# uses the per-device org.bluez.Bearer.LE1 interface.
+set -euo pipefail
+
+if [[ ${EUID:-$(id -u)} -ne 0 ]]; then
+  echo "Run as root: sudo catprinterd-setup" >&2
+  exit 1
+fi
+
+# Keep the package template in /usr; /etc is a backup file.
+install -d /etc/catprinter
+if [[ ! -f /etc/catprinter/env ]]; then
+  install -m 0644 /usr/lib/catprinterd/env.example /etc/catprinter/env
+  echo "Created /etc/catprinter/env"
+fi
+
+# Combo Wi-Fi/Bluetooth cards otherwise autosuspend while LE Connect is pending.
+if command -v udevadm >/dev/null 2>&1; then
+  udevadm control --reload-rules || true
+  udevadm trigger --action=change --subsystem-match=usb || true
+fi
+
+systemctl daemon-reload
+systemctl enable --now catprinter.service
+systemctl enable --now catprinter-queue.service
+
+echo
+systemctl --no-pager --full status catprinter.service catprinter-queue.service || true
+echo
+if command -v lpstat >/dev/null 2>&1; then
+  lpstat -v CatPrinter || true
+fi
+echo
+echo "Done. Test with:  lp -d CatPrinter /path/to/file.pdf"
+echo "Diagnose with:    catprinterd doctor"

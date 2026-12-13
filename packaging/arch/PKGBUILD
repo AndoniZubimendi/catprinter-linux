@@ -1,0 +1,84 @@
+# Maintainer: Andoni Zubimendi <andoni.zubimendi@gmail.com>
+#
+# Arch packaging for catprinterd (IPP Everywhere driver for Bluetooth cat printers).
+#
+# Source is the upstream v0.4.0 release plus the local LE-bearer patch. The patch
+# lets the daemon force an LE connection through org.bluez.Bearer.LE1, so BlueZ
+# Experimental=true is not required.
+
+pkgname=catprinterd
+pkgver=0.4.0
+pkgrel=1
+pkgdesc="IPP Everywhere driver for Bluetooth cat printers (MXW01 and classic family)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Aelieth/catprinter-linux"
+license=('MIT')
+depends=('cups' 'bluez')
+optdepends=(
+  'cups-filters: driverless PPD with friendly labels (recommended; falls back to -m everywhere)'
+  'avahi: DNS-SD discovery'
+  'bluez-utils: bluetoothctl diagnostics'
+  'rfkill: adapter status in catprinterd doctor'
+  'curl: catprinterd status/health checks'
+)
+makedepends=('cargo' 'rust')
+conflicts=('catprinterd-git' 'catprinterd-bin')
+provides=('catprinterd')
+options=(!debug)
+backup=('etc/catprinter/env')
+install="$pkgname.install"
+
+source=(
+  "catprinter-linux-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz"
+  "0001-use-bluez-le-bearer.patch"
+  "catprinterd-setup"
+)
+sha256sums=(
+  '9fcf844c42b9db87469993c9e3ad5f09277255dd7264d1014f5e5265a5e50c7f'
+  'fffdff1978ae2a37df8b91a61d904425579e3a44e3c64025614781bb7dc5fd74'
+  'a4d6bce4fbde97777d23e7fe799e5071126ca72caf7024b42daffb04af6c2183'
+)
+
+prepare() {
+  cd "$srcdir/catprinter-linux-$pkgver"
+
+  # Do not require BlueZ Experimental=true.
+  patch -Np1 -i "$srcdir/0001-use-bluez-le-bearer.patch"
+
+  # Upstream units assume the /usr/local kit; the package installs to /usr.
+  sed -i 's#/usr/local/bin/catprinterd#/usr/bin/catprinterd#' \
+    packaging/catprinter.service \
+    packaging/catprinter-queue.service
+}
+
+build() {
+  cd "$srcdir/catprinter-linux-$pkgver"
+  cargo build --release --locked
+}
+
+check() {
+  cd "$srcdir/catprinter-linux-$pkgver"
+  cargo test --locked
+}
+
+package() {
+  cd "$srcdir/catprinter-linux-$pkgver"
+
+  install -Dm755 target/release/catprinterd "$pkgdir/usr/bin/catprinterd"
+  install -Dm755 "$srcdir/catprinterd-setup" "$pkgdir/usr/bin/catprinterd-setup"
+
+  install -Dm644 packaging/catprinter.service \
+    "$pkgdir/usr/lib/systemd/system/catprinter.service"
+  install -Dm644 packaging/catprinter-queue.service \
+    "$pkgdir/usr/lib/systemd/system/catprinter-queue.service"
+  install -Dm644 packaging/80-catprinter.preset \
+    "$pkgdir/usr/lib/systemd/system-preset/80-catprinterd.preset"
+  install -Dm644 packaging/61-catprinter-btusb.rules \
+    "$pkgdir/usr/lib/udev/rules.d/61-catprinter-btusb.rules"
+
+  install -Dm644 packaging/env.example "$pkgdir/usr/lib/catprinterd/env.example"
+  install -Dm644 packaging/env.example "$pkgdir/etc/catprinter/env"
+
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

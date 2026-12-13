@@ -1,0 +1,330 @@
+diff --git a/src/ble/bluez.rs b/src/ble/bluez.rs
+index a2ad037..414087f 100644
+--- a/src/ble/bluez.rs
++++ b/src/ble/bluez.rs
+@@ -18,6 +18,7 @@ pub const IFACE_ADAPTER: &str = "org.bluez.Adapter1";
+ pub const IFACE_DEVICE: &str = "org.bluez.Device1";
+ pub const IFACE_SERVICE: &str = "org.bluez.GattService1";
+ pub const IFACE_CHAR: &str = "org.bluez.GattCharacteristic1";
++pub const IFACE_BEARER: &str = "org.bluez.Bearer.LE1";
+ 
+ /// Default per-call timeout for cheap D-Bus calls.
+ pub const CALL_TIMEOUT: Duration = Duration::from_secs(5);
+@@ -108,6 +109,18 @@ pub trait GattCharacteristic1 {
+     fn service(&self) -> zbus::Result<OwnedObjectPath>;
+ }
+ 
++/// Per-device LE bearer. Unlike the adapter-wide `ConnectDevice`, this interface is
++/// present without BlueZ `Experimental = true` (verified on BlueZ 5.88). Calling
++/// `Connect()` on the discovered Device1 path establishes the LE link and leaves
++/// `Device1.Connected = true`, so `Device1.Connect` never pages Classic.
++#[zbus::proxy(interface = "org.bluez.Bearer.LE1", default_service = "org.bluez")]
++pub trait Bearer1 {
++    fn connect(&self) -> zbus::Result<()>;
++    fn disconnect(&self) -> zbus::Result<()>;
++    #[zbus(property)]
++    fn connected(&self) -> zbus::Result<bool>;
++}
++
+ /// Connect to the system bus (short timeout; failure = no D-Bus / no BlueZ).
+ pub async fn system_bus() -> Result<Connection, PrintError> {
+     match tokio::time::timeout(Duration::from_secs(3), Connection::system()).await {
+@@ -278,6 +291,19 @@ pub async fn device_proxy(
+         .map_err(|e| PrintError::Bus(e.to_string()))
+ }
+ 
++pub async fn bearer_proxy(
++    conn: &Connection,
++    path: &str,
++) -> Result<Bearer1Proxy<'static>, PrintError> {
++    Bearer1Proxy::builder(conn)
++        .path(path.to_string())
++        .map_err(|e| PrintError::Bus(e.to_string()))?
++        .cache_properties(CacheProperties::No)
++        .build()
++        .await
++        .map_err(|e| PrintError::Bus(e.to_string()))
++}
++
+ pub async fn char_proxy(
+     conn: &Connection,
+     path: &str,
+@@ -750,6 +776,17 @@ pub fn is_connect_device_absent(e: &zbus::Error) -> bool {
+     )
+ }
+ 
++/// True when the device has no LE bearer interface (old BlueZ or no Device1 object).
++/// The caller then falls back to the original `NeedExperimental` error.
++pub fn is_bearer_absent(e: &zbus::Error) -> bool {
++    matches!(
++        err_name(e).as_deref(),
++        Some("org.freedesktop.DBus.Error.UnknownMethod")
++            | Some("org.freedesktop.DBus.Error.UnknownInterface")
++            | Some("org.bluez.Error.NotSupported")
++    )
++}
++
+ /// Property write that takes a temporary Device1 out of the discovery-stop sweep.
+ pub fn trusted_write() -> (&'static str, bool) {
+     ("Trusted", true)
+diff --git a/src/ble/session.rs b/src/ble/session.rs
+index eeeda70..f2be693 100644
+--- a/src/ble/session.rs
++++ b/src/ble/session.rs
+@@ -633,6 +633,66 @@ async fn finish_le_object(
+     }
+ }
+ 
++/// Fallback for BlueZ builds without `Adapter1.ConnectDevice` (Experimental off).
++///
++/// Calls `org.bluez.Bearer.LE1.Connect()` on the discovered Device1 path and waits
++/// for `Device1.Connected`. The printer only answers over LE, so this avoids the
++/// classic paging path entirely. Returns `Ok(None)` when the bearer interface is
++/// not exposed; the caller then reports `NeedExperimental` as before.
++async fn try_bearer_connect(
++    conn: &Connection,
++    existing_path: &str,
++) -> Result<Option<String>, LeConnectErr> {
++    let bearer = match bluez::bearer_proxy(conn, existing_path).await {
++        Ok(b) => b,
++        Err(_) => return Ok(None),
++    };
++
++    let call = tokio::time::timeout(
++        Duration::from_secs(LIVE_CONNECT_TIMEOUT_S),
++        bearer.connect(),
++    )
++    .await;
++    match call {
++        Ok(Ok(())) => {}
++        Ok(Err(e)) => {
++            if bluez::is_bearer_absent(&e) {
++                return Ok(None);
++            }
++            if !bluez::is_error_named(&e, "org.bluez.Error.AlreadyConnected") {
++                return Err(LeConnectErr::One(OneConnect {
++                    kind: bluez::classify_connect_error(&e),
++                    detail: bluez::err_message(&e),
++                }));
++            }
++        }
++        Err(_) => {
++            return Err(LeConnectErr::One(OneConnect {
++                kind: ConnectFailureKind::Timeout,
++                detail: "Bearer.LE1.Connect timed out".into(),
++            }));
++        }
++    }
++
++    // Connect() can return before the ACL is up. Wait for the live property so
++    // bind_session sees a usable Device1 and services get resolved over LE.
++    let dev = bluez::device_proxy(conn, existing_path)
++        .await
++        .map_err(|e| {
++            LeConnectErr::One(OneConnect {
++                kind: ConnectFailureKind::Other,
++                detail: e.to_string(),
++            })
++        })?;
++    match wait_connected(&dev, Duration::from_secs(LIVE_CONNECT_TIMEOUT_S)).await {
++        Ok(()) => {
++            tracing::info!("connected through org.bluez.Bearer.LE1 (no Experimental needed)");
++            Ok(Some(existing_path.to_string()))
++        }
++        Err(one) => Err(LeConnectErr::One(one)),
++    }
++}
++
+ /// LE-only connect: `Adapter1.ConnectDevice(Address, AddressType=public)` so
+ /// BlueZ does not page Classic on MXW01 ads that omit "BR/EDR Not Supported".
+ /// `Device1.Connect` runs only against a path ConnectDevice just created.
+@@ -685,7 +745,13 @@ async fn try_le_connect(
+                 return finish_le_object(conn, &path, true).await;
+             }
+             bluez::ConnectDeviceOutcome::NeedExperimental => {
+-                return Err(LeConnectErr::NeedExperimental);
++                // BlueZ without Experimental hides ConnectDevice; the per-device LE
++                // bearer is still available and does not page Classic.
++                match try_bearer_connect(conn, existing_path).await {
++                    Ok(Some(path)) => return finish_le_object(conn, &path, false).await,
++                    Ok(None) => return Err(LeConnectErr::NeedExperimental),
++                    Err(e) => return Err(e),
++                }
+             }
+             bluez::ConnectDeviceOutcome::Recreate if attempt == 0 => {
+                 if let Some(held) = device_if_connected(conn, existing_path).await {
+diff --git a/src/commands/ensure_queue.rs b/src/commands/ensure_queue.rs
+index 2eae238..a37b5b6 100644
+--- a/src/commands/ensure_queue.rs
++++ b/src/commands/ensure_queue.rs
+@@ -66,10 +66,8 @@ fn relabel_choice(line: &str, keyword: &str, choice: &str, label: &str) -> Optio
+     let rest = line.strip_prefix(&star)?;
+     let payload = if let Some(r) = rest.strip_prefix(':') {
+         r
+-    } else if let Some(after_slash) = rest.strip_prefix('/') {
+-        after_slash.split_once(':')?.1
+     } else {
+-        return None;
++        rest.strip_prefix('/')?.split_once(':')?.1
+     };
+     Some(format!("*{keyword} {choice}/{label}:{payload}"))
+ }
+diff --git a/src/commands/serve.rs b/src/commands/serve.rs
+index 0c33855..88741f7 100644
+--- a/src/commands/serve.rs
++++ b/src/commands/serve.rs
+@@ -106,8 +106,8 @@ pub async fn run(args: ServeArgs) -> Result<()> {
+                 }
+             }
+             if !crate::ble::host::collect_default().experimental {
+-                tracing::error!(
+-                    "ConnectDevice is missing — BlueZ Experimental is off; printing cannot force LE. An adult needs to run: sudo ./install.sh update"
++                tracing::info!(
++                    "BlueZ ConnectDevice is unavailable; using the per-device LE bearer fallback"
+                 );
+             }
+             Printer::Ble(crate::ble::BlePrinter {
+diff --git a/src/doctor.rs b/src/doctor.rs
+index 354fd81..e2feb21 100644
+--- a/src/doctor.rs
++++ b/src/doctor.rs
+@@ -18,6 +18,7 @@ pub struct DoctorReport {
+     pub connect_transport: &'static str,
+     pub connect_device: bool,
+     pub experimental: bool,
++    pub bearer: bool,
+     pub queue_name: String,
+     pub queue_present: bool,
+     pub queue_uri: Option<String>,
+@@ -49,14 +50,15 @@ impl DoctorReport {
+         };
+         println!("{:<20} {adopted}", "adopted");
+         println!(
+-            "{:<20} {} (ConnectDevice {})",
++            "{:<20} {} (ConnectDevice {}, Bearer {})",
+             "connect",
+             self.connect_transport,
+             if self.connect_device {
+                 "available"
+             } else {
+                 "missing"
+-            }
++            },
++            if self.bearer { "available" } else { "missing" }
+         );
+         println!(
+             "{:<20} {}",
+@@ -100,10 +102,13 @@ impl DoctorReport {
+     }
+ }
+ 
+-/// A connect goes LE when `ConnectDevice` exists; otherwise Device1.Connect pages Classic.
+-pub fn connect_transport(connect_device: bool) -> &'static str {
++/// A connect goes LE when `ConnectDevice` exists, or when the per-device LE bearer
++/// is available; otherwise Device1.Connect pages Classic.
++pub fn connect_transport(connect_device: bool, bearer: bool) -> &'static str {
+     if connect_device {
+         "le"
++    } else if bearer {
++        "le-bearer"
+     } else {
+         "classic"
+     }
+@@ -302,10 +307,14 @@ pub async fn collect(
+     let mut adapter_path = None;
+     let mut trusted_le = false;
+     let mut connect_device = experimental;
++    let mut bearer = false;
+     let mut snap = DeviceSnapshot::default();
+ 
+     if let Ok(Ok(conn)) = tokio::time::timeout(Duration::from_secs(3), Connection::system()).await {
+         if let Ok(objs) = bluez::managed_objects(&conn).await {
++            bearer = objs
++                .values()
++                .any(|ifaces| ifaces.contains_key(bluez::IFACE_BEARER));
+             if let Ok(ad) = discovery::choose_adapter(&objs, adapter) {
+                 adapter_powered = Some(ad.powered);
+                 adapter_path = Some(ad.path.clone());
+@@ -346,9 +355,10 @@ pub async fn collect(
+         adopted: adopted_address.is_some(),
+         adopted_address,
+         trusted_le,
+-        connect_transport: connect_transport(connect_device),
++        connect_transport: connect_transport(connect_device, bearer),
+         connect_device,
+         experimental,
++        bearer,
+         queue_name: queue.to_string(),
+         queue_present,
+         queue_uri,
+@@ -381,6 +391,7 @@ mod tests {
+             "connect_transport",
+             "connect_device",
+             "experimental",
++            "bearer",
+             "queue_present",
+             "queue_points_at_daemon",
+             "port",
+@@ -403,7 +414,9 @@ mod tests {
+         assert_eq!(v["adopted_address"], "AA:BB:CC:DD:EE:FF");
+         assert_eq!(v["port"], 8095);
+         assert!(
+-            v["connect_transport"] == "le" || v["connect_transport"] == "classic",
++            v["connect_transport"] == "le"
++                || v["connect_transport"] == "le-bearer"
++                || v["connect_transport"] == "classic",
+             "{}",
+             v["connect_transport"]
+         );
+@@ -451,6 +464,7 @@ mod tests {
+             connect_transport: "le",
+             connect_device: true,
+             experimental: true,
++            bearer: true,
+             queue_name: "CatPrinter".into(),
+             queue_present: true,
+             queue_uri: Some("ipp://127.0.0.1:8095/ipp/print".into()),
+@@ -472,6 +486,7 @@ mod tests {
+             "connect_transport",
+             "connect_device",
+             "experimental",
++            "bearer",
+             "queue_present",
+             "queue_points_at_daemon",
+             "port",
+@@ -488,6 +503,7 @@ mod tests {
+         assert_eq!(v["trusted_le"], true);
+         assert_eq!(v["connect_device"], true);
+         assert_eq!(v["experimental"], true);
++        assert_eq!(v["bearer"], true);
+         assert_eq!(v["port"], 8095);
+         assert_eq!(v["daemon_up"], true);
+         assert!(v["rssi"].is_null());
+@@ -506,8 +522,9 @@ mod tests {
+ 
+     #[test]
+     fn connect_transport_follows_connect_device() {
+-        assert_eq!(connect_transport(true), "le");
+-        assert_eq!(connect_transport(false), "classic");
++        assert_eq!(connect_transport(true, false), "le");
++        assert_eq!(connect_transport(false, true), "le-bearer");
++        assert_eq!(connect_transport(false, false), "classic");
+     }
+ 
+     #[test]
+diff --git a/src/printer/mod.rs b/src/printer/mod.rs
+index 4ec3224..6da2021 100644
+--- a/src/printer/mod.rs
++++ b/src/printer/mod.rs
+@@ -69,8 +69,9 @@ pub enum PrintError {
+     NoBluetoothd,
+     #[error("Bluetooth is turned off on this computer")]
+     AdapterOff,
+-    /// BlueZ hid `Adapter1.ConnectDevice` behind Experimental (5.87).
+-    #[error("Bluetooth on this computer cannot force an LE connect (BlueZ Experimental is off). An adult needs to run: sudo ./install.sh update")]
++    /// BlueZ exposes neither `Adapter1.ConnectDevice` (Experimental) nor the
++    /// per-device `org.bluez.Bearer.LE1` interface.
++    #[error("Bluetooth on this computer cannot force an LE connect (BlueZ too old or missing the LE bearer). Update BlueZ or enable Experimental in /etc/bluetooth/main.conf")]
+     NeedExperimental,
+     #[error("Cat printer not found — turn it on and keep it near the computer")]
+     NotFound,
