@@ -1,7 +1,7 @@
 pkgbase = catprinterd
 	pkgdesc = IPP Everywhere driver for Bluetooth cat printers (MXW01 and classic family)
 	pkgver = 0.4.0
-	pkgrel = 1
+	pkgrel = 2
 	url = https://github.com/Aelieth/catprinter-linux
 	install = catprinterd.install
 	arch = x86_64
@@ -22,10 +22,10 @@ pkgbase = catprinterd
 	options = !debug
 	backup = etc/catprinter/env
 	source = catprinter-linux-0.4.0.tar.gz::https://github.com/Aelieth/catprinter-linux/archive/v0.4.0.tar.gz
-	source = 0001-use-bluez-le-bearer.patch
+	source = 0001-arch-fixes.patch
 	source = catprinterd-setup
 	sha256sums = 9fcf844c42b9db87469993c9e3ad5f09277255dd7264d1014f5e5265a5e50c7f
-	sha256sums = fffdff1978ae2a37df8b91a61d904425579e3a44e3c64025614781bb7dc5fd74
-	sha256sums = a4d6bce4fbde97777d23e7fe799e5071126ca72caf7024b42daffb04af6c2183
+	sha256sums = 304d1942d7a160b25cc6a7b51c1c6fd7f166f90b1f256967e5197e00d264473d
+	sha256sums = 7d3d5093f6d06452113431d0ae4ac151c1d26c60aded7c5e535eae6db62547ac
 
 pkgname = catprinterd

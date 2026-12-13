@@ -23,8 +23,20 @@ if command -v udevadm >/dev/null 2>&1; then
 fi
 
 systemctl daemon-reload
-systemctl enable --now catprinter.service
-systemctl enable --now catprinter-queue.service
+systemctl enable catprinter.service catprinter-queue.service
+
+# Restart the daemon so it picks up any new unit/config.
+systemctl restart catprinter.service
+
+# A previous failed queue oneshot may still be in systemd's failed state.
+systemctl stop catprinter-queue.service 2>/dev/null || true
+systemctl reset-failed catprinter-queue.service 2>/dev/null || true
+if ! systemctl start catprinter-queue.service; then
+  echo >&2
+  echo "catprinter-queue.service failed. Recent logs:" >&2
+  journalctl -u catprinter-queue.service -n 40 --no-pager >&2 || true
+  exit 1
+fi
 
 echo
 systemctl --no-pager --full status catprinter.service catprinter-queue.service || true

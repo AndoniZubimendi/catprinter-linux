@@ -154,10 +154,30 @@ index eeeda70..f2be693 100644
              bluez::ConnectDeviceOutcome::Recreate if attempt == 0 => {
                  if let Some(held) = device_if_connected(conn, existing_path).await {
 diff --git a/src/commands/ensure_queue.rs b/src/commands/ensure_queue.rs
-index 2eae238..a37b5b6 100644
+index 2eae238..406fc6a 100644
 --- a/src/commands/ensure_queue.rs
 +++ b/src/commands/ensure_queue.rs
-@@ -66,10 +66,8 @@ fn relabel_choice(line: &str, keyword: &str, choice: &str, label: &str) -> Optio
+@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
+ use crate::config::EnsureQueueArgs;
+ 
+ fn run(cmd: &str, args: &[&str]) -> (bool, String) {
+-    match Command::new(cmd).args(args).output() {
++    // CUPS tools are localised; our parsing is English-only. LC_ALL=C keeps
++    // "scheduler is running", "device for ...", etc. stable on non-English systems.
++    match Command::new(cmd).env("LC_ALL", "C").args(args).output() {
+         Ok(o) => {
+             let mut s = String::from_utf8_lossy(&o.stdout).to_string();
+             s.push_str(&String::from_utf8_lossy(&o.stderr));
+@@ -20,7 +22,7 @@ fn run(cmd: &str, args: &[&str]) -> (bool, String) {
+ }
+ 
+ fn run_stdout(cmd: &str, args: &[&str]) -> (bool, String, String) {
+-    match Command::new(cmd).args(args).output() {
++    match Command::new(cmd).env("LC_ALL", "C").args(args).output() {
+         Ok(o) => (
+             o.status.success(),
+             String::from_utf8_lossy(&o.stdout).to_string(),
+@@ -66,10 +68,8 @@ fn relabel_choice(line: &str, keyword: &str, choice: &str, label: &str) -> Optio
      let rest = line.strip_prefix(&star)?;
      let payload = if let Some(r) = rest.strip_prefix(':') {
          r
@@ -185,7 +205,7 @@ index 0c33855..88741f7 100644
              }
              Printer::Ble(crate::ble::BlePrinter {
 diff --git a/src/doctor.rs b/src/doctor.rs
-index 354fd81..e2feb21 100644
+index 354fd81..37b9945 100644
 --- a/src/doctor.rs
 +++ b/src/doctor.rs
 @@ -18,6 +18,7 @@ pub struct DoctorReport {
@@ -230,7 +250,16 @@ index 354fd81..e2feb21 100644
      } else {
          "classic"
      }
-@@ -302,10 +307,14 @@ pub async fn collect(
+@@ -212,6 +217,8 @@ pub fn autosuspend_from_facts(facts: &host::HostFacts) -> Option<bool> {
+ 
+ fn cmd_stdout(bin: &str, args: &[&str]) -> String {
+     std::process::Command::new(bin)
++        // CUPS tools are localised; parse their English output only.
++        .env("LC_ALL", "C")
+         .args(args)
+         .output()
+         .ok()
+@@ -302,10 +309,14 @@ pub async fn collect(
      let mut adapter_path = None;
      let mut trusted_le = false;
      let mut connect_device = experimental;
@@ -245,7 +274,7 @@ index 354fd81..e2feb21 100644
              if let Ok(ad) = discovery::choose_adapter(&objs, adapter) {
                  adapter_powered = Some(ad.powered);
                  adapter_path = Some(ad.path.clone());
-@@ -346,9 +355,10 @@ pub async fn collect(
+@@ -346,9 +357,10 @@ pub async fn collect(
          adopted: adopted_address.is_some(),
          adopted_address,
          trusted_le,
@@ -257,7 +286,7 @@ index 354fd81..e2feb21 100644
          queue_name: queue.to_string(),
          queue_present,
          queue_uri,
-@@ -381,6 +391,7 @@ mod tests {
+@@ -381,6 +393,7 @@ mod tests {
              "connect_transport",
              "connect_device",
              "experimental",
@@ -265,7 +294,7 @@ index 354fd81..e2feb21 100644
              "queue_present",
              "queue_points_at_daemon",
              "port",
-@@ -403,7 +414,9 @@ mod tests {
+@@ -403,7 +416,9 @@ mod tests {
          assert_eq!(v["adopted_address"], "AA:BB:CC:DD:EE:FF");
          assert_eq!(v["port"], 8095);
          assert!(
@@ -276,7 +305,7 @@ index 354fd81..e2feb21 100644
              "{}",
              v["connect_transport"]
          );
-@@ -451,6 +464,7 @@ mod tests {
+@@ -451,6 +466,7 @@ mod tests {
              connect_transport: "le",
              connect_device: true,
              experimental: true,
@@ -284,7 +313,7 @@ index 354fd81..e2feb21 100644
              queue_name: "CatPrinter".into(),
              queue_present: true,
              queue_uri: Some("ipp://127.0.0.1:8095/ipp/print".into()),
-@@ -472,6 +486,7 @@ mod tests {
+@@ -472,6 +488,7 @@ mod tests {
              "connect_transport",
              "connect_device",
              "experimental",
@@ -292,7 +321,7 @@ index 354fd81..e2feb21 100644
              "queue_present",
              "queue_points_at_daemon",
              "port",
-@@ -488,6 +503,7 @@ mod tests {
+@@ -488,6 +505,7 @@ mod tests {
          assert_eq!(v["trusted_le"], true);
          assert_eq!(v["connect_device"], true);
          assert_eq!(v["experimental"], true);
@@ -300,7 +329,7 @@ index 354fd81..e2feb21 100644
          assert_eq!(v["port"], 8095);
          assert_eq!(v["daemon_up"], true);
          assert!(v["rssi"].is_null());
-@@ -506,8 +522,9 @@ mod tests {
+@@ -506,8 +524,9 @@ mod tests {
  
      #[test]
      fn connect_transport_follows_connect_device() {
