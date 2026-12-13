@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 use crate::config::EnsureQueueArgs;
 
 fn run(cmd: &str, args: &[&str]) -> (bool, String) {
-    match Command::new(cmd).args(args).output() {
+    // CUPS tools are localised; our parsing is English-only. LC_ALL=C keeps
+    // "scheduler is running", "device for ...", etc. stable on non-English systems.
+    match Command::new(cmd).env("LC_ALL", "C").args(args).output() {
         Ok(o) => {
             let mut s = String::from_utf8_lossy(&o.stdout).to_string();
             s.push_str(&String::from_utf8_lossy(&o.stderr));
@@ -20,7 +22,7 @@ fn run(cmd: &str, args: &[&str]) -> (bool, String) {
 }
 
 fn run_stdout(cmd: &str, args: &[&str]) -> (bool, String, String) {
-    match Command::new(cmd).args(args).output() {
+    match Command::new(cmd).env("LC_ALL", "C").args(args).output() {
         Ok(o) => (
             o.status.success(),
             String::from_utf8_lossy(&o.stdout).to_string(),

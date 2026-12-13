@@ -217,6 +217,8 @@ pub fn autosuspend_from_facts(facts: &host::HostFacts) -> Option<bool> {
 
 fn cmd_stdout(bin: &str, args: &[&str]) -> String {
     std::process::Command::new(bin)
+        // CUPS tools are localised; parse their English output only.
+        .env("LC_ALL", "C")
         .args(args)
         .output()
         .ok()
