@@ -25,7 +25,7 @@ pkgbase = catprinterd
 	source = 0001-arch-fixes.patch
 	source = catprinterd-setup
 	sha256sums = 9fcf844c42b9db87469993c9e3ad5f09277255dd7264d1014f5e5265a5e50c7f
-	sha256sums = 304d1942d7a160b25cc6a7b51c1c6fd7f166f90b1f256967e5197e00d264473d
+	sha256sums = 5b073e730616c6f2b2c3ae305f28812b60c36e8fd61761ac25ea5d10f392e5bd
 	sha256sums = 7d3d5093f6d06452113431d0ae4ac151c1d26c60aded7c5e535eae6db62547ac
 
 pkgname = catprinterd
