@@ -48,6 +48,21 @@ sudo ./install.sh          # install or upgrade
 sudo ./install.sh status   # how is the cat feeling?
 ```
 
+### Arch Linux package
+
+This fork also ships an Arch package in
+[`packaging/arch/`](packaging/arch/README.md):
+
+```sh
+cd packaging/arch
+makepkg -si
+sudo catprinterd-setup   # required once: enables services and creates the CUPS queue
+```
+
+The Arch package does not modify `/etc/bluetooth/main.conf`; it uses the
+per-device BlueZ LE bearer. The packaging README documents what the setup does
+and how to uninstall/revert it.
+
 The printer appears as **CatPrinter** in every print dialog.
 
 > ⚠️ **Please do not make CatPrinter the system default.**  

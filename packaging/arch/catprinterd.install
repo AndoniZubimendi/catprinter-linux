@@ -19,11 +19,33 @@ post_upgrade() {
 
 pre_remove() {
   systemctl disable --now catprinter.service catprinter-queue.service 2>/dev/null || true
+  # Remove the adopted MAC and the trusted BlueZ Device1 object. This does not
+  # need the printer to be on.
+  if command -v catprinterd >/dev/null 2>&1; then
+    catprinterd adopt --forget >/dev/null 2>&1 || true
+  fi
 }
 
 post_remove() {
   if command -v lpadmin >/dev/null 2>&1; then
     lpadmin -x CatPrinter 2>/dev/null || true
   fi
-  echo "The CatPrinter CUPS queue was removed. /etc/catprinter/env was preserved."
+  systemctl daemon-reload 2>/dev/null || true
+  if command -v udevadm >/dev/null 2>&1; then
+    udevadm control --reload-rules 2>/dev/null || true
+  fi
+  cat <<'EOF'
+The CatPrinter CUPS queue was removed and the daemon was disabled.
+
+Preserved:
+  - /etc/catprinter/env (pacman backup; may become env.pacsave)
+  - /var/lib/catprinter or /var/lib/private/catprinter (adopted state)
+
+To purge them manually:
+  sudo rm -rf /etc/catprinter /var/lib/catprinter /var/lib/private/catprinter
+
+BlueZ: no main.conf change was made by this package. If the printer still
+shows as Trusted in bluetoothctl, remove it with:
+  bluetoothctl untrust <MAC>   (or: bluetoothctl remove <MAC>)
+EOF
 }
